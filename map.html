@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Route and Fuel Stops</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+  <style>
+    body { font-family: Arial; margin: 0; padding: 0; }
+    #controls { padding: 15px; background: #f5f5f5; }
+    #map { height: 90vh; }
+  </style>
+</head>
+
+<body>
+
+<div id="controls">
+  <label>Start: </label>
+  <input id="start" value="Los Angeles, CA" size="30">
+
+  <label>End: </label>
+  <input id="end" value="New York, NY" size="30">
+
+  <button onclick="loadRoute()">Show Route</button>
+</div>
+
+<div id="map"></div>
+
+<script>
+
+let map = L.map('map').setView([37.5, -95.5], 5);
+
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 18,
+}).addTo(map);
+
+let routeLayer = null;
+let stopMarkers = [];
+
+async function loadRoute() {
+  const start = document.getElementById("start").value;
+  const end = document.getElementById("end").value;
+
+  // Clear previous route + markers
+  if (routeLayer) {
+    map.removeLayer(routeLayer);
+  }
+  stopMarkers.forEach(m => map.removeLayer(m));
+  stopMarkers = [];
+
+  const res = await fetch("http://127.0.0.1:8000/plan-route/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      start: { address: start },
+      end: { address: end }
+    })
+  });
+
+  const data = await res.json();
+
+  if (data.error) {
+    alert("Error: " + data.error);
+    return;
+  }
+
+  const coords = data.route.geometry.coordinates;
+  const latlngs = coords.map(c => [c[1], c[0]]);
+
+  // Draw route
+  routeLayer = L.polyline(latlngs, { color: "blue", weight: 4 }).addTo(map);
+  map.fitBounds(routeLayer.getBounds());
+
+  // Draw fuel stops (new format)
+  data.fuel_stops.forEach(stop => {
+    const marker = L.marker([stop.lat, stop.lon], { title: "Fuel-up point" })
+      .addTo(map)
+      .bindPopup(`
+        <b>Fuel-up Recommended</b><br>
+        Miles since last stop: ${stop.miles_on_route}<br>
+        Gallons purchased: ${stop.fuel_gallons_purchased}<br>
+        Note: ${stop.note}
+      `);
+
+    stopMarkers.push(marker);
+  });
+
+  console.log("Route:", data.route);
+  console.log("Fuel Stops:", data.fuel_stops);
+  console.log("Total Cost:", data.total_cost);
+}
+
+</script>
+
+</body>
+</html>
+
